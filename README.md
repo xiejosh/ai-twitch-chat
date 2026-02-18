@@ -4,7 +4,7 @@
 
 ## Setup
 
-1. Open `index.html`
-2. Add your OvrShoot and Anthropic API keys
+1. Open `index.html` in Chrome or whatever browser you prefer.
+2. Add your OverShoot and Anthropic API keys
 3. Hit **Start Stream**
 4. Share your window
