@@ -8,3 +8,4 @@
 2. Add your OverShoot and Anthropic API keys
 3. Hit **Start Stream**
 4. Share your window
+5. Profit
