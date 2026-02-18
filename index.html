@@ -1,0 +1,1364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Twitch Chat</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0e0e10;
+      --surface: #18181b;
+      --surface2: #1f1f23;
+      --border: #2a2a2e;
+      --purple: #9147ff;
+      --purple-light: #a970ff;
+      --green: #00e676;
+      --red: #ff4444;
+      --yellow: #ffcc00;
+      --text: #efeff1;
+      --text-muted: #adadb8;
+      --font: 'Inter', 'Roobert', sans-serif;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13px;
+      overflow: hidden;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    /* ── Header ── */
+    #header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    #header-logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--purple-light);
+    }
+
+    #header-logo svg { width: 22px; height: 22px; fill: var(--purple); }
+
+    #stream-title {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 4px;
+      min-width: 0;
+    }
+    #stream-title:hover { background: var(--surface2); }
+    #stream-title:focus { outline: 1px solid var(--purple); background: var(--surface2); }
+
+    #viewer-count {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .live-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--red);
+      flex-shrink: 0;
+    }
+    .live-dot.pulsing { animation: pulse 1.5s ease-in-out infinite; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.8); }
+    }
+
+    #start-btn {
+      padding: 7px 16px;
+      border-radius: 6px;
+      border: none;
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--purple);
+      color: #fff;
+      transition: background 0.15s, opacity 0.15s;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #start-btn:hover { background: var(--purple-light); }
+    #start-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    #start-btn.stop { background: var(--red); }
+    #start-btn.stop:hover { background: #ff6666; }
+
+    .spinner {
+      width: 12px; height: 12px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: none;
+    }
+    .spinner.visible { display: block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Main layout ── */
+    #main {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+    }
+
+    /* ── Chat panel ── */
+    #chat-panel {
+      width: 280px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      border-right: 1px solid var(--border);
+    }
+
+    #chat-header {
+      padding: 8px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    #chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 0;
+      scroll-behavior: smooth;
+      position: relative;
+    }
+    #chat-messages::-webkit-scrollbar { width: 4px; }
+    #chat-messages::-webkit-scrollbar-track { background: transparent; }
+    #chat-messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .chat-msg {
+      padding: 4px 12px;
+      line-height: 1.5;
+      word-break: break-word;
+      animation: slideUp 0.2s ease-out;
+      position: relative;
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .chat-msg.hype { background: rgba(145, 71, 255, 0.07); }
+    .chat-msg.emote-only { background: rgba(145, 71, 255, 0.12); }
+
+    .chat-msg-meta {
+      display: inline;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 3px;
+      margin-right: 3px;
+      vertical-align: middle;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .badge-sub   { background: #9147ff; color: #fff; }
+    .badge-mod   { background: #00ad03; color: #fff; }
+    .badge-vip   { background: #e005b9; color: #fff; }
+    .badge-founder { background: #f59b00; color: #fff; }
+
+    .chat-username {
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .chat-username:hover { text-decoration: underline; }
+
+    .chat-colon { color: var(--text-muted); margin: 0 2px; }
+
+    .chat-text { color: var(--text); }
+
+    .emote-word {
+      color: #bf94ff;
+      font-weight: 600;
+    }
+
+    .chat-timestamp {
+      display: none;
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-left: 6px;
+    }
+    .chat-msg:hover .chat-timestamp { display: inline; }
+
+    .chat-msg.system-msg .chat-text {
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    /* new messages indicator */
+    #new-msg-btn {
+      display: none;
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--purple);
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      padding: 5px 12px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      z-index: 5;
+      white-space: nowrap;
+    }
+    #new-msg-btn:hover { background: var(--purple-light); }
+
+    /* ── Chat input ── */
+    #chat-input-area {
+      display: flex;
+      gap: 6px;
+      padding: 8px 10px;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+      background: var(--surface);
+    }
+
+    #chat-input {
+      flex: 1;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12px;
+      padding: 6px 10px;
+      outline: none;
+      min-width: 0;
+    }
+    #chat-input:focus { border-color: var(--purple); }
+    #chat-input::placeholder { color: var(--text-muted); }
+
+    #chat-send-btn {
+      padding: 6px 12px;
+      background: var(--purple);
+      border: none;
+      border-radius: 4px;
+      color: #fff;
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    #chat-send-btn:hover { background: var(--purple-light); }
+
+    /* ── Right panel ── */
+    #right-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      gap: 14px;
+      overflow-y: auto;
+      min-width: 0;
+    }
+    #right-panel::-webkit-scrollbar { width: 4px; }
+    #right-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    /* Preview */
+    #preview-container {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      position: relative;
+      max-height: 240px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 120px;
+    }
+
+    #preview {
+      width: 100%;
+      max-height: 240px;
+      object-fit: contain;
+      display: none;
+    }
+    #preview.visible { display: block; }
+
+    #preview-placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 24px;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+    #preview-placeholder svg { width: 32px; height: 32px; opacity: 0.4; fill: var(--text-muted); }
+
+    /* Status */
+    #status-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    #status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .status-dot.gray   { background: #666; }
+    .status-dot.yellow { background: var(--yellow); animation: pulse 1s ease-in-out infinite; }
+    .status-dot.green  { background: var(--green); animation: pulse 1.5s ease-in-out infinite; }
+    .status-dot.red    { background: var(--red); }
+
+    #latency-badge {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-family: monospace;
+      color: var(--green);
+      display: none;
+    }
+    #latency-badge.visible { display: block; }
+
+    /* Last seen */
+    #last-seen {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-family: monospace;
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.6;
+      display: none;
+    }
+    #last-seen.visible { display: block; }
+    #last-seen .label { color: var(--text); font-weight: 600; margin-bottom: 4px; display: block; }
+
+    /* Error box */
+    #error-box {
+      background: rgba(255, 68, 68, 0.1);
+      border: 1px solid rgba(255, 68, 68, 0.4);
+      border-radius: 6px;
+      padding: 10px 12px;
+      color: var(--red);
+      font-size: 12px;
+      display: none;
+    }
+    #error-box.visible { display: block; }
+
+    /* Settings */
+    #settings-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    #settings-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+    #settings-toggle:hover { background: var(--surface2); }
+
+    #settings-chevron {
+      transition: transform 0.2s;
+      color: var(--text-muted);
+      font-size: 10px;
+    }
+    #settings-chevron.open { transform: rotate(180deg); }
+
+    #settings-body {
+      display: none;
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    #settings-body.collapsed { display: none; }
+
+    .setting-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .setting-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .setting-input {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12px;
+      padding: 7px 10px;
+      outline: none;
+      width: 100%;
+    }
+    .setting-input:focus { border-color: var(--purple); }
+    .setting-input::placeholder { color: var(--text-muted); }
+
+    .setting-row-inline {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      flex: 1;
+      height: 4px;
+      background: var(--border);
+      border-radius: 2px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: var(--purple);
+      cursor: pointer;
+    }
+
+    .range-val {
+      font-size: 12px;
+      color: var(--text-muted);
+      min-width: 40px;
+      text-align: right;
+    }
+
+    select.setting-input {
+      cursor: pointer;
+    }
+
+    #test-connection-btn {
+      padding: 7px 14px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12px;
+      cursor: pointer;
+      align-self: flex-start;
+    }
+    #test-connection-btn:hover { border-color: var(--purple); color: var(--purple-light); }
+
+    #test-result {
+      font-size: 11px;
+      margin-top: 2px;
+    }
+    #test-result.ok { color: var(--green); }
+    #test-result.err { color: var(--red); }
+
+    /* Chat new-msg floating btn */
+    #chat-messages-wrap {
+      flex: 1;
+      position: relative;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Header -->
+  <div id="header">
+    <div id="header-logo">
+      <svg viewBox="0 0 24 24"><path d="M11.64 5.93h1.43v4.28h-1.43m3.93-4.28H17v4.28h-1.43M7 2L3.43 5.57v12.86h4.28V22l3.58-3.57h2.85L20.57 12V2m-1.43 9.29l-2.85 2.85h-2.86l-2.5 2.5v-2.5H7.71V3.43h11.43z"/></svg>
+      AI Twitch Chat
+    </div>
+    <input id="stream-title" type="text" value="🎮 Playing Games with AI Chat" spellcheck="false" />
+    <div id="viewer-count">
+      <div class="live-dot" id="live-dot"></div>
+      <span id="viewer-num">0</span> viewers
+    </div>
+    <button id="start-btn">
+      <div class="spinner" id="btn-spinner"></div>
+      <span id="btn-label">▶ Start Stream</span>
+    </button>
+  </div>
+
+  <!-- Main -->
+  <div id="main">
+
+    <!-- Chat panel -->
+    <div id="chat-panel">
+      <div id="chat-header">Chat</div>
+      <div id="chat-messages-wrap">
+        <div id="chat-messages"></div>
+        <button id="new-msg-btn">▼ New messages</button>
+      </div>
+      <div id="chat-input-area">
+        <input id="chat-input" type="text" placeholder="💬 Say something..." maxlength="500" />
+        <button id="chat-send-btn">Chat</button>
+      </div>
+    </div>
+
+    <!-- Right panel -->
+    <div id="right-panel">
+
+      <!-- Preview -->
+      <div id="preview-container">
+        <video id="preview" autoplay muted playsinline></video>
+        <div id="preview-placeholder">
+          <svg viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+          <span>Screen preview will appear here</span>
+        </div>
+      </div>
+
+      <!-- Status row -->
+      <div id="status-row">
+        <div id="status-indicator">
+          <div class="status-dot gray" id="status-dot"></div>
+          <span id="status-text">Not started</span>
+        </div>
+        <div id="latency-badge">⚡ —</div>
+      </div>
+
+      <!-- Error box -->
+      <div id="error-box"></div>
+
+      <!-- Last seen -->
+      <div id="last-seen">
+        <span class="label">👁 Last seen</span>
+        <span id="last-seen-text">—</span>
+      </div>
+
+      <!-- Settings -->
+      <div id="settings-panel">
+        <button id="settings-toggle">
+          ⚙ Settings
+          <span id="settings-chevron">▼</span>
+        </button>
+        <div id="settings-body">
+
+          <div class="setting-row">
+            <label class="setting-label">Overshoot API Key</label>
+            <input class="setting-input" id="overshoot-key" type="password" placeholder="os-..." autocomplete="off" />
+          </div>
+
+          <div class="setting-row">
+            <label class="setting-label">Anthropic API Key</label>
+            <input class="setting-input" id="anthropic-key" type="password" placeholder="sk-ant-..." autocomplete="off" />
+          </div>
+
+          <div class="setting-row">
+            <label class="setting-label">Chat Speed (1 = slow, 5 = chaotic)</label>
+            <div class="setting-row-inline">
+              <input type="range" id="chat-speed" min="1" max="5" step="1" value="3" />
+              <span class="range-val" id="chat-speed-val">3</span>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <label class="setting-label">Simulated Viewers</label>
+            <div class="setting-row-inline">
+              <input type="range" id="viewer-count-slider" min="10" max="50000" step="10" value="342" />
+              <span class="range-val" id="viewer-count-val">342</span>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <label class="setting-label">Overshoot Model</label>
+            <select class="setting-input" id="overshoot-model">
+              <option value="Qwen/Qwen3-VL-30B-A3B-Instruct">Qwen 30B (Best quality)</option>
+              <option value="Qwen/Qwen3-VL-8B-Instruct">Qwen 8B (Faster ~200ms)</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <button id="test-connection-btn">Test Overshoot Connection</button>
+            <span id="test-result"></span>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script type="module">
+// ── Imports ──────────────────────────────────────────────────────────────────
+let RealtimeVision;
+try {
+  const mod = await import('https://cdn.jsdelivr.net/npm/overshoot@2.0.0-alpha.4/dist/index.mjs');
+  RealtimeVision = mod.RealtimeVision;
+} catch (e) {
+  try {
+    const mod = await import('https://esm.sh/overshoot@2.0.0-alpha.4');
+    RealtimeVision = mod.RealtimeVision;
+  } catch (e2) {
+    console.warn('Overshoot SDK failed to load:', e2);
+  }
+}
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let appState = 'IDLE'; // IDLE | STARTING | LIVE | STOPPED | ERROR
+let vision = null;
+let isGenerating = false;
+let chatScrollPaused = false;
+let messageQueue = [];
+let queueTimer = null;
+let viewerBase = 342;
+let viewerCurrent = 342;
+let viewerHypeTimeout = null;
+let viewerFluctuateTimer = null;
+
+// Persistent viewer pool: username → { username, color, badges }
+const viewerPool = new Map();
+
+// ── Username generation ────────────────────────────────────────────────────
+const prefixes = ['xX','pro','dark','ninja','epic','real','the','og','based','giga','turbo','uber','alpha','sigma','omega'];
+const middles = ['gamer','slayer','clutch','chad','sniper','noob','bot','legend','god','goat','fragger','rusher','flanker'];
+const suffixes = ['99','420','TV','YT','_','irl','2025','lol','btw','','69','1337','x','z',''];
+const TWITCH_COLORS = ['#FF4500','#1E90FF','#00FF7F','#9ACD32','#FF69B4','#FFD700','#FF8C00','#DC143C','#00CED1','#ADFF2F','#8A2BE2','#00BFFF','#FF1493','#7FFF00','#FF6347'];
+
+function makeUsername() {
+  const p = prefixes[Math.floor(Math.random() * prefixes.length)];
+  const m = middles[Math.floor(Math.random() * middles.length)];
+  const s = suffixes[Math.floor(Math.random() * suffixes.length)];
+  return p + m + s;
+}
+
+function getOrCreateViewer(username) {
+  if (!viewerPool.has(username)) {
+    const color = TWITCH_COLORS[Math.floor(Math.random() * TWITCH_COLORS.length)];
+    viewerPool.set(username, { username, color, badges: [] });
+  }
+  return viewerPool.get(username);
+}
+
+// ── DOM refs ─────────────────────────────────────────────────────────────────
+const startBtn        = document.getElementById('start-btn');
+const btnSpinner      = document.getElementById('btn-spinner');
+const btnLabel        = document.getElementById('btn-label');
+const liveDot         = document.getElementById('live-dot');
+const viewerNumEl     = document.getElementById('viewer-num');
+const chatMessages    = document.getElementById('chat-messages');
+const chatInput       = document.getElementById('chat-input');
+const chatSendBtn     = document.getElementById('chat-send-btn');
+const newMsgBtn       = document.getElementById('new-msg-btn');
+const previewEl       = document.getElementById('preview');
+const previewPlaceholder = document.getElementById('preview-placeholder');
+const statusDot       = document.getElementById('status-dot');
+const statusText      = document.getElementById('status-text');
+const latencyBadge    = document.getElementById('latency-badge');
+const errorBox        = document.getElementById('error-box');
+const lastSeenEl      = document.getElementById('last-seen');
+const lastSeenText    = document.getElementById('last-seen-text');
+const settingsToggle  = document.getElementById('settings-toggle');
+const settingsChevron = document.getElementById('settings-chevron');
+const settingsBody    = document.getElementById('settings-body');
+const overshootKey    = document.getElementById('overshoot-key');
+const anthropicKey    = document.getElementById('anthropic-key');
+const chatSpeed       = document.getElementById('chat-speed');
+const chatSpeedVal    = document.getElementById('chat-speed-val');
+const viewerSlider    = document.getElementById('viewer-count-slider');
+const viewerVal       = document.getElementById('viewer-count-val');
+const overshootModel  = document.getElementById('overshoot-model');
+const testConnBtn     = document.getElementById('test-connection-btn');
+const testResult      = document.getElementById('test-result');
+const streamTitle     = document.getElementById('stream-title');
+
+// ── localStorage ──────────────────────────────────────────────────────────────
+function loadSettings() {
+  overshootKey.value    = localStorage.getItem('overshoot_api_key') || '';
+  anthropicKey.value    = localStorage.getItem('anthropic_api_key') || '';
+  chatSpeed.value       = localStorage.getItem('chat_speed') || '3';
+  chatSpeedVal.textContent = chatSpeed.value;
+  const vc = parseInt(localStorage.getItem('viewer_count') || '342');
+  viewerSlider.value    = vc;
+  viewerVal.textContent = vc.toLocaleString();
+  viewerBase = vc;
+  viewerCurrent = vc;
+  const model = localStorage.getItem('overshoot_model');
+  if (model) overshootModel.value = model;
+  const title = localStorage.getItem('stream_title');
+  if (title) streamTitle.value = title;
+}
+
+function saveSettings() {
+  localStorage.setItem('overshoot_api_key', overshootKey.value);
+  localStorage.setItem('anthropic_api_key', anthropicKey.value);
+  localStorage.setItem('chat_speed', chatSpeed.value);
+  localStorage.setItem('viewer_count', viewerSlider.value);
+  localStorage.setItem('overshoot_model', overshootModel.value);
+  localStorage.setItem('stream_title', streamTitle.value);
+}
+
+// ── Settings UI ───────────────────────────────────────────────────────────────
+settingsToggle.addEventListener('click', () => {
+  const open = !settingsBody.classList.contains('collapsed');
+  if (open) {
+    settingsBody.classList.add('collapsed');
+    settingsChevron.classList.remove('open');
+  } else {
+    settingsBody.classList.remove('collapsed');
+    settingsChevron.classList.add('open');
+  }
+});
+// Start open
+settingsChevron.classList.add('open');
+
+chatSpeed.addEventListener('input', () => {
+  chatSpeedVal.textContent = chatSpeed.value;
+  saveSettings();
+});
+
+viewerSlider.addEventListener('input', () => {
+  const v = parseInt(viewerSlider.value);
+  viewerVal.textContent = v.toLocaleString();
+  viewerBase = v;
+  viewerCurrent = v;
+  updateViewerDisplay();
+  saveSettings();
+});
+
+[overshootKey, anthropicKey, overshootModel, streamTitle].forEach(el => {
+  el.addEventListener('change', saveSettings);
+});
+
+streamTitle.addEventListener('keydown', e => {
+  if (e.key === 'Enter') e.target.blur();
+});
+
+// ── Test connection ───────────────────────────────────────────────────────────
+testConnBtn.addEventListener('click', async () => {
+  const key = overshootKey.value.trim();
+  if (!key) { testResult.textContent = '⚠ Enter an Overshoot key first'; testResult.className = 'err'; return; }
+  testResult.textContent = 'Testing...';
+  testResult.className = '';
+  try {
+    const res = await fetch('https://api.overshoot.ai/v0.2/models', {
+      headers: { 'Authorization': `Bearer ${key}` }
+    });
+    if (res.ok) {
+      testResult.textContent = '✓ Connected!';
+      testResult.className = 'ok';
+    } else {
+      testResult.textContent = `✗ Error ${res.status}`;
+      testResult.className = 'err';
+    }
+  } catch (e) {
+    testResult.textContent = '✗ Network error';
+    testResult.className = 'err';
+  }
+});
+
+// ── Status helpers ────────────────────────────────────────────────────────────
+function setStatus(state, msg) {
+  statusDot.className = 'status-dot';
+  switch (state) {
+    case 'idle':    statusDot.classList.add('gray');   break;
+    case 'starting':statusDot.classList.add('yellow'); break;
+    case 'live':    statusDot.classList.add('green');  break;
+    case 'error':   statusDot.classList.add('red');    break;
+    case 'stopped': statusDot.classList.add('gray');   break;
+  }
+  statusText.textContent = msg;
+}
+
+function showError(msg) {
+  errorBox.textContent = msg;
+  errorBox.classList.add('visible');
+}
+function clearError() {
+  errorBox.textContent = '';
+  errorBox.classList.remove('visible');
+}
+
+function setLatency(ms) {
+  latencyBadge.classList.add('visible');
+  latencyBadge.textContent = `⚡ ${ms}ms`;
+}
+
+function updateLastSeen(result) {
+  lastSeenEl.classList.add('visible');
+  let txt = result.scene || '';
+  if (result.events && result.events.length) txt += '\n[' + result.events.join(', ') + ']';
+  if (result.game_detected) txt += `\n🎮 ${result.game_detected}`;
+  if (result.mood) txt += `  😶 ${result.mood}`;
+  lastSeenText.textContent = txt;
+}
+
+// ── Viewer count ──────────────────────────────────────────────────────────────
+function updateViewerDisplay() {
+  viewerNumEl.textContent = Math.max(0, viewerCurrent).toLocaleString();
+}
+
+function startViewerFluctuation() {
+  clearInterval(viewerFluctuateTimer);
+  viewerFluctuateTimer = setInterval(() => {
+    const delta = Math.floor(Math.random() * 30) - 15;
+    viewerCurrent = Math.max(0, viewerBase + delta);
+    updateViewerDisplay();
+  }, 8000 + Math.random() * 4000);
+}
+
+function hypeViewers(delta) {
+  clearTimeout(viewerHypeTimeout);
+  const spike = Math.floor(Math.random() * 60) + delta;
+  viewerCurrent = viewerBase + spike;
+  updateViewerDisplay();
+  viewerHypeTimeout = setTimeout(() => {
+    viewerCurrent = viewerBase;
+    updateViewerDisplay();
+  }, 10000);
+}
+
+// ── Chat rendering ────────────────────────────────────────────────────────────
+const TWITCH_EMOTES = new Set([
+  'PogChamp','KEKW','LUL','Pog','monkaS','EZ','PauseChamp','OMEGALUL','5Head',
+  'FeelsBadMan','FeelsGoodMan','sadge','Clap','GIGACHAD','copium','Pepega',
+  'LULW','HYPERS','PogU','Kreygasm','Peepo','BibleThump','NotLikeThis',
+  'monkaW','xqcL','POGGERS','NODDERS','NOPERS','WeirdChamp','WAYTOODANK',
+  'TriHard','forsenE','Sadge','KEKL','OMEGALUL','AYAYA','MonkaHmm',
+  'PauseChamp','EZY','gachiHYPER','PepeLaugh','haHAA','D:'
+]);
+
+function renderMessage(text) {
+  const words = text.split(/(\s+)/);
+  return words.map(word => {
+    const trimmed = word.trim();
+    if (TWITCH_EMOTES.has(trimmed)) {
+      return `<span class="emote-word">${escapeHtml(trimmed)}</span>`;
+    }
+    return escapeHtml(word);
+  }).join('');
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function isEmoteOnly(text) {
+  return text.trim().split(/\s+/).every(w => TWITCH_EMOTES.has(w));
+}
+
+function isHype(text, mood) {
+  return mood === 'hype' || /PogChamp|KEKW|PogU|POGGERS|HYPERS|Clap|GG|gg|LETS GO|PauseChamp/i.test(text);
+}
+
+function addChatMessage({ username, message, color, badges = [] }, meta = {}) {
+  // Cap DOM at 200 messages
+  while (chatMessages.children.length >= 200) {
+    chatMessages.removeChild(chatMessages.firstChild);
+  }
+
+  const div = document.createElement('div');
+  const emoteOnly = isEmoteOnly(message);
+  const hype = isHype(message, meta.mood);
+  div.className = 'chat-msg' + (emoteOnly ? ' emote-only' : (hype ? ' hype' : ''));
+
+  // Badges
+  let badgeHtml = '';
+  (badges || []).forEach(b => {
+    badgeHtml += `<span class="badge badge-${b}">${b.slice(0,3).toUpperCase()}</span>`;
+  });
+
+  // Timestamp
+  const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  div.innerHTML = `
+    <span class="chat-msg-meta">
+      ${badgeHtml}
+      <span class="chat-username" style="color:${color || '#fff'}">${escapeHtml(username)}</span>
+      <span class="chat-colon">:</span>
+    </span>
+    <span class="chat-text">${renderMessage(message)}</span>
+    <span class="chat-timestamp">${ts}</span>
+  `.trim();
+
+  chatMessages.appendChild(div);
+
+  if (!chatScrollPaused) {
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  } else {
+    newMsgBtn.style.display = 'block';
+  }
+}
+
+function addSystemMessage(text) {
+  const div = document.createElement('div');
+  div.className = 'chat-msg system-msg';
+  div.innerHTML = `<span class="chat-text">${escapeHtml(text)}</span>`;
+  chatMessages.appendChild(div);
+  if (!chatScrollPaused) chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+// Auto-scroll detection
+chatMessages.addEventListener('scroll', () => {
+  const atBottom = chatMessages.scrollTop + chatMessages.clientHeight >= chatMessages.scrollHeight - 40;
+  chatScrollPaused = !atBottom;
+  if (atBottom) newMsgBtn.style.display = 'none';
+});
+
+newMsgBtn.addEventListener('click', () => {
+  chatScrollPaused = false;
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+  newMsgBtn.style.display = 'none';
+});
+
+// ── Message queue / stagger ───────────────────────────────────────────────────
+function enqueueMessages(msgs, mood) {
+  msgs.forEach(m => messageQueue.push({ ...m, mood }));
+  if (!queueTimer) drainQueue();
+}
+
+function drainQueue() {
+  if (messageQueue.length === 0) { queueTimer = null; return; }
+  const item = messageQueue.shift();
+  addChatMessage(item, { mood: item.mood });
+
+  // Speed mapping: 1 → 800ms gap, 5 → 150ms gap
+  const speed = parseInt(chatSpeed.value);
+  const delay = Math.round(800 - (speed - 1) * 162 + (Math.random() - 0.5) * 200);
+  queueTimer = setTimeout(drainQueue, Math.max(50, delay));
+}
+
+// ── Claude API ────────────────────────────────────────────────────────────────
+async function generateChatMessages(overshootResult) {
+  if (isGenerating) return;
+  isGenerating = true;
+
+  const key = anthropicKey.value.trim();
+  if (!key) { isGenerating = false; return; }
+
+  const speed = parseInt(chatSpeed.value);
+  const numMessages = Math.min(3 + speed, 8);
+  const vc = viewerCurrent.toLocaleString();
+
+  const prompt = `You are generating fake Twitch chat messages reacting to a streamer's gameplay.
+
+Current game scene: ${overshootResult.scene}
+Game detected: ${overshootResult.game_detected || 'unknown'}
+Events: ${(overshootResult.events || []).join(', ') || 'none'}
+Chat mood: ${overshootResult.mood}
+Viewer count (simulated): ${vc}
+Chat speed setting: ${speed} (1=slow, 5=chaotic)
+
+Generate ${numMessages} Twitch chat messages reacting to this moment. Make them feel like a real chat — varied lengths, some emote-only, some essays, some one-word reactions. Include Twitch emotes like PogChamp, KEKW, LUL, Pog, monkaS, EZ, PauseChamp, OMEGALUL, 5Head, FeelsBadMan, FeelsGoodMan, sadge, Clap, GIGACHAD, copium, Pepega, etc. Mix in:
+- Hype/celebration messages
+- Backseat gamers giving advice
+- Trolls/trash talk
+- The one person who types paragraphs
+- Emote spam lines (just emotes repeated)
+- Parasocial "I've been watching since day 1" energy
+- People arguing with each other
+- Off-topic non-sequiturs (maybe 1)
+
+Return ONLY a JSON array. No other text. Example format:
+[
+  { "username": "xXDarkSlayer99Xx", "message": "KEKW KEKW KEKW", "color": "#FF4500", "badges": ["sub"] },
+  { "username": "ProGamerAdvice", "message": "bro you literally just had to strafe left wtf", "color": "#1E90FF", "badges": [] }
+]
+
+Badge options: "sub", "mod", "vip", "founder" — assign sparingly and realistically.
+Username colors: use vivid hex colors, varied across users.
+Keep messages under 500 chars each. Be creative and funny. Match energy to the mood: "${overshootResult.mood}".`;
+
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 600,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+
+    if (!res.ok) {
+      console.warn('Claude API error:', res.status);
+      isGenerating = false;
+      return;
+    }
+
+    const data = await res.json();
+    const raw = data.content?.[0]?.text || '';
+
+    // Extract JSON array
+    const match = raw.match(/\[[\s\S]*\]/);
+    if (!match) { isGenerating = false; return; }
+
+    const msgs = JSON.parse(match[0]);
+    if (!Array.isArray(msgs)) { isGenerating = false; return; }
+
+    // Register viewers persistently
+    const normalized = msgs.map(m => {
+      if (!m.username) m.username = makeUsername();
+      const viewer = getOrCreateViewer(m.username);
+      // Update color/badges from this message if provided
+      if (m.color) viewer.color = m.color;
+      if (m.badges && m.badges.length) viewer.badges = m.badges;
+      return { username: viewer.username, message: m.message || '', color: viewer.color, badges: viewer.badges };
+    });
+
+    enqueueMessages(normalized, overshootResult.mood);
+
+    if (overshootResult.mood === 'hype') hypeViewers(30);
+
+  } catch (e) {
+    // silent — don't crash on Claude errors
+    console.warn('Claude generation error:', e);
+  }
+
+  isGenerating = false;
+}
+
+// ── Overshoot integration ─────────────────────────────────────────────────────
+async function startStream() {
+  clearError();
+
+  const osKey = overshootKey.value.trim();
+  const anKey = anthropicKey.value.trim();
+
+  if (!osKey || !anKey) {
+    showError(!osKey ? '⚠ Enter your Overshoot API key in Settings.' : '⚠ Enter your Anthropic API key in Settings.');
+    return;
+  }
+
+  if (!RealtimeVision) {
+    showError('⚠ Overshoot SDK failed to load. Check your connection and reload.');
+    return;
+  }
+
+  setState('STARTING');
+
+  try {
+    vision = new RealtimeVision({
+      apiKey: osKey,
+      source: { type: 'screen' },
+      model: overshootModel.value,
+      mode: 'frame',
+      frameProcessing: { interval_seconds: 2 },
+      maxOutputTokens: 200,
+      prompt: `You are watching someone play a video game. Analyze the current frame and return a JSON description of what's happening. Be specific and concise. Focus on gameplay events (kills, deaths, low health, winning, losing, clutch moments, inventory, menus, loading screens, cutscenes, etc).`,
+      outputSchema: {
+        type: 'object',
+        properties: {
+          game_detected: { type: 'string' },
+          scene: { type: 'string' },
+          events: { type: 'array', items: { type: 'string' } },
+          mood: { type: 'string', enum: ['hype','chill','tense','funny','sad','boring'] },
+          is_gameplay: { type: 'boolean' }
+        },
+        required: ['scene','events','mood','is_gameplay']
+      },
+      onResult: (result) => {
+        if (!result.ok) return;
+        if (result.finish_reason === 'length') console.warn('Overshoot output truncated');
+
+        const t = result.total_latency_ms;
+        if (t) setLatency(t);
+
+        let parsed;
+        try {
+          parsed = typeof result.result === 'string' ? JSON.parse(result.result) : result.result;
+        } catch (e) {
+          return; // skip bad JSON
+        }
+
+        if (!parsed || typeof parsed !== 'object') return;
+
+        updateLastSeen(parsed);
+
+        if (!parsed.is_gameplay) {
+          // Non-gameplay meta chat
+          if (Math.random() < 0.4) {
+            const metaMsgs = [
+              { username: makeUsername(), message: 'PauseChamp waiting for the game...', color: '#9147ff', badges: [] },
+              { username: makeUsername(), message: 'stream starting soon?', color: '#adadb8', badges: [] },
+              { username: makeUsername(), message: 'POGGERS when is it starting', color: '#FF4500', badges: [] },
+            ];
+            const pick = metaMsgs[Math.floor(Math.random() * metaMsgs.length)];
+            enqueueMessages([pick], 'chill');
+          }
+          return;
+        }
+
+        generateChatMessages(parsed);
+      },
+      onError: (err) => {
+        const msg = err?.message || String(err);
+        const msgLower = msg.toLowerCase();
+
+        // Clean shutdown reasons — not real errors
+        if (msgLower.includes('client_requested') || msgLower.includes('stream ended')) {
+          stopStream();
+          return;
+        }
+
+        console.error('Overshoot error:', err);
+        if (msg.includes('401') || msgLower.includes('unauthorized')) {
+          showError('⚠ Invalid Overshoot API key.');
+        } else if (msg.includes('402')) {
+          showError('⚠ Out of Overshoot credits.');
+        } else if (msg.includes('429')) {
+          showError('⚠ Too many concurrent streams — try again shortly.');
+        } else {
+          showError('⚠ Stream error: ' + msg);
+        }
+        setState('ERROR');
+      }
+    });
+
+    await vision.start();
+
+    // Attach preview
+    const stream = vision.getMediaStream?.();
+    if (stream) {
+      previewEl.srcObject = stream;
+      previewEl.play().catch(() => {});
+      previewEl.classList.add('visible');
+      previewPlaceholder.style.display = 'none';
+    }
+
+    setState('LIVE');
+    startViewerFluctuation();
+    addSystemMessage('✨ Stream started — AI chat is now live!');
+
+  } catch (e) {
+    const msg = e?.message || String(e);
+    if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('denied') || msg.toLowerCase().includes('notallowed')) {
+      showError('⚠ Screen share permission denied. Please allow screen sharing to start.');
+    } else {
+      showError('⚠ Failed to start: ' + msg);
+    }
+    setState('ERROR');
+  }
+}
+
+async function stopStream() {
+  if (vision) {
+    try { vision.stop(); } catch (e) {}
+    vision = null;
+  }
+  clearInterval(viewerFluctuateTimer);
+  previewEl.classList.remove('visible');
+  previewEl.srcObject = null;
+  previewPlaceholder.style.display = '';
+  latencyBadge.classList.remove('visible');
+  setState('STOPPED');
+  addSystemMessage('Stream stopped.');
+}
+
+// ── State machine ─────────────────────────────────────────────────────────────
+function setState(state) {
+  appState = state;
+  switch (state) {
+    case 'IDLE':
+      btnSpinner.classList.remove('visible');
+      btnLabel.textContent = '▶ Start Stream';
+      startBtn.disabled = false;
+      startBtn.classList.remove('stop');
+      setStatus('idle', 'Not started');
+      liveDot.classList.remove('pulsing');
+      setSettingsLocked(false);
+      break;
+    case 'STARTING':
+      btnSpinner.classList.add('visible');
+      btnLabel.textContent = 'Starting...';
+      startBtn.disabled = true;
+      startBtn.classList.remove('stop');
+      setStatus('starting', 'Starting...');
+      liveDot.classList.remove('pulsing');
+      setSettingsLocked(true);
+      break;
+    case 'LIVE':
+      btnSpinner.classList.remove('visible');
+      btnLabel.textContent = '■ Stop Stream';
+      startBtn.disabled = false;
+      startBtn.classList.add('stop');
+      setStatus('live', 'Live — analyzing your screen');
+      liveDot.classList.add('pulsing');
+      setSettingsLocked(true);
+      updateViewerDisplay();
+      break;
+    case 'STOPPED':
+      btnSpinner.classList.remove('visible');
+      btnLabel.textContent = '▶ Start Stream';
+      startBtn.disabled = false;
+      startBtn.classList.remove('stop');
+      setStatus('stopped', 'Stopped');
+      liveDot.classList.remove('pulsing');
+      setSettingsLocked(false);
+      break;
+    case 'ERROR':
+      btnSpinner.classList.remove('visible');
+      btnLabel.textContent = '▶ Restart';
+      startBtn.disabled = false;
+      startBtn.classList.remove('stop');
+      setStatus('error', 'Error — see below');
+      liveDot.classList.remove('pulsing');
+      setSettingsLocked(false);
+      break;
+  }
+}
+
+function setSettingsLocked(locked) {
+  [overshootKey, anthropicKey, viewerSlider, overshootModel].forEach(el => {
+    el.disabled = locked;
+  });
+  // Chat speed can always change
+}
+
+// ── Start/Stop button ─────────────────────────────────────────────────────────
+startBtn.addEventListener('click', () => {
+  if (appState === 'LIVE') {
+    stopStream();
+  } else {
+    startStream();
+  }
+});
+
+// ── Chat input ────────────────────────────────────────────────────────────────
+function sendUserMessage() {
+  const text = chatInput.value.trim();
+  if (!text) return;
+  addChatMessage({
+    username: 'You',
+    message: text,
+    color: '#ffffff',
+    badges: []
+  });
+  chatInput.value = '';
+}
+
+chatSendBtn.addEventListener('click', sendUserMessage);
+chatInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') sendUserMessage();
+});
+
+// ── Visibility change (pause/resume) ─────────────────────────────────────────
+document.addEventListener('visibilitychange', () => {
+  if (!vision) return;
+  if (document.hidden) {
+    try { vision.stop(); } catch (e) {}
+    setStatus('idle', 'Paused (tab hidden)');
+  } else {
+    // Resume
+    vision.start().then(() => setState('LIVE')).catch(() => {});
+    setStatus('live', 'Live — analyzing your screen');
+  }
+});
+
+// ── Cleanup on unload ─────────────────────────────────────────────────────────
+window.addEventListener('beforeunload', () => {
+  if (vision) { try { vision.stop(); } catch (e) {} }
+});
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+loadSettings();
+setState('IDLE');
+updateViewerDisplay();
+
+// Welcome messages
+setTimeout(() => {
+  addSystemMessage('👋 Welcome! Add your API keys in Settings, then click Start Stream.');
+}, 300);
+setTimeout(() => {
+  const demoMsgs = [
+    { username: 'basedgamer420', message: 'POGGERS first!!!', color: '#FF4500', badges: ['sub'] },
+    { username: 'thenoob99', message: 'ayyyy we live PogChamp', color: '#1E90FF', badges: [] },
+    { username: 'prolegend_', message: 'been here since day 1 lets gooo', color: '#9ACD32', badges: ['founder'] },
+    { username: 'gigaslayer2025', message: 'KEKW KEKW KEKW', color: '#FF69B4', badges: [] },
+    { username: 'realchadTV', message: 'just got here whats happening', color: '#FFD700', badges: [] },
+  ];
+  demoMsgs.forEach((m, i) => {
+    setTimeout(() => enqueueMessages([m], 'hype'), i * 400);
+  });
+}, 1000);
+</script>
+</body>
+</html>
